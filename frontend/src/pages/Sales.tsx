@@ -1,9 +1,9 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { motion } from 'framer-motion'
-import { Plus, Trash2, ShoppingCart, Search, Receipt, CreditCard, Banknote, CheckCircle, RotateCcw } from 'lucide-react'
+import { Plus, Trash2, ShoppingCart, Search, Receipt, CreditCard, Banknote, CheckCircle, RotateCcw, Printer } from 'lucide-react'
 import { TopBar } from '@/components/layout/Sidebar'
 import {
   Card, CardContent, CardHeader, CardTitle,
@@ -14,9 +14,10 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axiosInstance from '@/api/axiosInstance'
 import { formatDate, formatCurrency, cn } from '@/lib/utils'
+import { ThermalReceipt } from '@/components/ThermalReceipt'
 import type { InventoryItem } from '@/types'
 
-// ── Types ────────────────────────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────
 interface SaleItem {
   _id?: string
   code: string
@@ -40,7 +41,7 @@ interface Sale {
   createdAt: string
 }
 
-// ── Zod schema ───────────────────────────────────────────────────────
+// ── Schema ─────────────────────────────────────────────────────────────
 const saleSchema = z.object({
   customerName: z.string().optional(),
   customerMobile: z.string().optional(),
@@ -56,13 +57,13 @@ const saleSchema = z.object({
 })
 type SaleForm = z.infer<typeof saleSchema>
 
-const statusConfig: Record<string, { label: string; variant: string; color: string }> = {
-  completed: { label: 'Completed', variant: 'active', color: 'text-brand-500' },
-  pending:   { label: 'Credit Pending', variant: 'warning', color: 'text-amber-500' },
-  returned:  { label: 'Returned', variant: 'secondary', color: 'text-muted-foreground' },
+const statusConfig: Record<string, { label: string; variant: string }> = {
+  completed: { label: 'Completed',     variant: 'active' },
+  pending:   { label: 'Credit Pending', variant: 'warning' },
+  returned:  { label: 'Returned',       variant: 'secondary' },
 }
 
-// ── API hooks ────────────────────────────────────────────────────────
+// ── API hooks ──────────────────────────────────────────────────────────
 const useSales = () => useQuery({
   queryKey: ['sales'],
   queryFn: async () => { const { data } = await axiosInstance.get('/sales'); return data },
@@ -101,15 +102,18 @@ const usePacketInventory = () => useQuery({
   staleTime: 30_000,
 })
 
-// ── Main component ───────────────────────────────────────────────────
+// ── Component ──────────────────────────────────────────────────────────
 export const Sales = () => {
   const [createOpen, setCreateOpen] = useState(false)
   const [returnOpen, setReturnOpen] = useState<Sale | null>(null)
   const [paidOpen, setPaidOpen] = useState<Sale | null>(null)
+  const [printSale, setPrintSale] = useState<Sale | null>(null)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [productSearch, setProductSearch] = useState('')
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({})
+
+  const receiptRef = useRef<HTMLDivElement>(null)
 
   const { data: salesData, isLoading } = useSales()
   const { data: invData } = usePacketInventory()
@@ -146,7 +150,6 @@ export const Sales = () => {
 
   const watchCart = watch('cart')
   const watchDiscount = watch('discount')
-
   const subtotal = watchCart.reduce((a, i) => a + (Number(i.sellingPrice) * Number(i.saleQty) || 0), 0)
   const discountAmt = subtotal * (Number(watchDiscount) / 100)
   const finalTotal = subtotal - discountAmt
@@ -174,14 +177,29 @@ export const Sales = () => {
         finalTotal,
         paymentMethod: data.paymentMethod,
       }
-      await createMut.mutateAsync(payload)
-      toast.success('Sale completed!', `Invoice #${sales.length + 1}`)
+      const res = await createMut.mutateAsync(payload)
+      const savedSale = (res as { data?: { data?: Sale } })?.data?.data
+
+      toast.success('Sale completed!', `Invoice #${savedSale?.invoiceNo ?? ''}`)
       reset()
       setCreateOpen(false)
+
+      // ── Auto open print preview after sale ──
+      if (savedSale) {
+        setPrintSale(savedSale)
+      }
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { msg?: string } } })?.response?.data?.msg
       toast.error('Sale failed', msg ?? 'Check stock levels')
     }
+  }
+
+  // ── Thermal print ────────────────────────────────────────────────
+  const handlePrint = (sale: Sale) => {
+    setPrintSale(sale)
+    setTimeout(() => {
+      window.print()
+    }, 200)
   }
 
   const handleMarkPaid = async (paymentMethod: string) => {
@@ -219,6 +237,13 @@ export const Sales = () => {
   return (
     <div className="flex flex-col h-full">
       <TopBar title="Sales" subtitle="Point of sale & invoice management" />
+
+      {/* Hidden thermal receipt for printing */}
+      {printSale && (
+        <div style={{ position: 'fixed', left: '-9999px', top: 0 }}>
+          <ThermalReceipt ref={receiptRef} sale={printSale} />
+        </div>
+      )}
 
       <div className="flex-1 p-6 space-y-4 overflow-y-auto">
         {/* Stats */}
@@ -269,7 +294,9 @@ export const Sales = () => {
           </CardHeader>
           <CardContent className="p-0">
             {isLoading ? (
-              <div className="p-6 space-y-3">{[...Array(5)].map((_, i) => <Skeleton key={i} className="w-full h-12" />)}</div>
+              <div className="p-6 space-y-3">
+                {[...Array(5)].map((_, i) => <Skeleton key={i} className="w-full h-12" />)}
+              </div>
             ) : filtered.length === 0 ? (
               <div className="py-16 text-center text-muted-foreground">
                 <ShoppingCart className="w-10 h-10 mx-auto mb-3 opacity-30" /><p>No sales found</p>
@@ -294,7 +321,9 @@ export const Sales = () => {
                     return (
                       <TableRow key={sale._id}>
                         <TableCell>
-                          <span className="font-mono text-sm font-bold">#{sale.invoiceNo}</span>
+                          <span className="font-mono text-sm font-bold">
+                            #{String(sale.invoiceNo).padStart(4, '0')}
+                          </span>
                         </TableCell>
                         <TableCell>
                           <div>
@@ -307,19 +336,21 @@ export const Sales = () => {
                         <TableCell className="text-sm text-muted-foreground">
                           {sale.cart.length} item{sale.cart.length !== 1 ? 's' : ''}
                         </TableCell>
-                        <TableCell className="font-mono text-sm font-semibold">
-                          {formatCurrency(sale.finalTotal)}
+                        <TableCell>
+                          <span className="font-mono text-sm font-semibold">
+                            {formatCurrency(sale.finalTotal).replace('$', 'Rs. ')}
+                          </span>
                           {sale.discount > 0 && (
                             <span className="ml-1 text-xs line-through text-muted-foreground">
-                              {formatCurrency(sale.total)}
+                              {formatCurrency(sale.total).replace('$', 'Rs. ')}
                             </span>
                           )}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1.5 text-sm capitalize">
-                            {sale.paymentMethod === 'cash' && <Banknote className="w-3.5 h-3.5 text-brand-500" />}
+                            {sale.paymentMethod === 'cash'   && <Banknote   className="w-3.5 h-3.5 text-brand-500" />}
                             {sale.paymentMethod === 'credit' && <CreditCard className="w-3.5 h-3.5 text-amber-500" />}
-                            {sale.paymentMethod === 'card' && <CreditCard className="w-3.5 h-3.5 text-blue-500" />}
+                            {sale.paymentMethod === 'card'   && <CreditCard className="w-3.5 h-3.5 text-blue-500" />}
                             {sale.paymentMethod}
                           </div>
                         </TableCell>
@@ -332,9 +363,20 @@ export const Sales = () => {
                           {formatDate(sale.createdAt)}
                         </TableCell>
                         <TableCell>
-                          <div className="flex gap-1">
+                          <div className="flex flex-wrap gap-1">
+                            {/* 🖨️ Print button */}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handlePrint(sale)}
+                              title="Print Receipt"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </Button>
+
                             {sale.status === 'pending' && (
-                              <Button size="sm" variant="outline" onClick={() => setPaidOpen(sale)} className="text-brand-600 border-brand-300">
+                              <Button size="sm" variant="outline" onClick={() => setPaidOpen(sale)}
+                                className="text-brand-600 border-brand-300">
                                 <CheckCircle className="w-3.5 h-3.5" /> Paid
                               </Button>
                             )}
@@ -358,7 +400,6 @@ export const Sales = () => {
       {/* ── New Sale Modal ── */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="New Sale" description="Create a new sales invoice" size="xl">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          {/* Customer info */}
           <div className="grid grid-cols-2 gap-4">
             <Input label="Customer Name (optional)" placeholder="Walk-in" {...register('customerName')} />
             <Input label="Mobile (optional)" placeholder="07XXXXXXXX" {...register('customerMobile')} />
@@ -368,8 +409,8 @@ export const Sales = () => {
             <Select
               label="Payment Method"
               options={[
-                { value: 'cash', label: '💵 Cash' },
-                { value: 'card', label: '💳 Card' },
+                { value: 'cash',   label: '💵 Cash' },
+                { value: 'card',   label: '💳 Card' },
                 { value: 'credit', label: '🔖 Credit' },
               ]}
               {...register('paymentMethod')}
@@ -400,7 +441,7 @@ export const Sales = () => {
                         <p className="font-mono text-xs text-muted-foreground">{p.code}</p>
                       </div>
                       <div className="text-right">
-                        <p className="font-mono text-sm">{formatCurrency(p.costPerUnit)}</p>
+                        <p className="font-mono text-sm">Rs. {p.costPerUnit}</p>
                         <p className="text-xs text-muted-foreground">{p.quantity} {p.unit} left</p>
                       </div>
                     </button>
@@ -411,14 +452,16 @@ export const Sales = () => {
           </div>
 
           {/* Cart */}
-          {errors.cart?.root && <p className="text-xs text-destructive">{errors.cart.root.message}</p>}
+          {errors.cart?.root && (
+            <p className="text-xs text-destructive">{errors.cart.root.message}</p>
+          )}
           {fields.length > 0 && (
             <div className="overflow-hidden border border-border rounded-xl">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50">
                   <tr>
                     <th className="px-3 py-2 text-xs font-semibold text-left text-muted-foreground">Product</th>
-                    <th className="px-3 py-2 text-xs font-semibold text-left text-muted-foreground">Price</th>
+                    <th className="px-3 py-2 text-xs font-semibold text-left text-muted-foreground">Price (Rs.)</th>
                     <th className="px-3 py-2 text-xs font-semibold text-left text-muted-foreground">Qty</th>
                     <th className="px-3 py-2 text-xs font-semibold text-right text-muted-foreground">Total</th>
                     <th className="px-2 py-2"></th>
@@ -433,22 +476,20 @@ export const Sales = () => {
                       </td>
                       <td className="px-3 py-2">
                         <input
-                          type="number"
-                          step="0.01"
+                          type="number" step="0.01"
                           className="w-24 h-8 px-2 text-sm border rounded-lg border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                           {...register(`cart.${i}.sellingPrice`)}
                         />
                       </td>
                       <td className="px-3 py-2">
                         <input
-                          type="number"
-                          min="1"
+                          type="number" min="1"
                           className="w-16 h-8 px-2 text-sm border rounded-lg border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                           {...register(`cart.${i}.saleQty`)}
                         />
                       </td>
                       <td className="px-3 py-2 font-mono font-semibold text-right">
-                        {formatCurrency(Number(watchCart[i]?.sellingPrice) * Number(watchCart[i]?.saleQty) || 0)}
+                        Rs. {(Number(watchCart[i]?.sellingPrice) * Number(watchCart[i]?.saleQty) || 0).toFixed(2)}
                       </td>
                       <td className="px-2 py-2">
                         <button type="button" onClick={() => remove(i)} className="p-1 rounded text-destructive hover:bg-destructive/10">
@@ -467,25 +508,23 @@ export const Sales = () => {
             <div className="p-4 space-y-2 bg-muted/40 rounded-xl">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Subtotal</span>
-                <span className="font-mono">{formatCurrency(subtotal)}</span>
+                <span className="font-mono">Rs. {subtotal.toFixed(2)}</span>
               </div>
               <div className="flex items-center justify-between gap-4 text-sm">
                 <span className="text-muted-foreground">Discount</span>
                 <div className="flex items-center gap-2">
                   <input
-                    type="number"
-                    min="0"
-                    max="100"
+                    type="number" min="0" max="100"
                     className="w-16 px-2 text-sm text-right border rounded-lg h-7 border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                     {...register('discount')}
                   />
                   <span className="text-muted-foreground">%</span>
-                  <span className="font-mono text-destructive">- {formatCurrency(discountAmt)}</span>
+                  <span className="font-mono text-destructive">- Rs. {discountAmt.toFixed(2)}</span>
                 </div>
               </div>
               <div className="flex justify-between pt-2 text-base font-bold border-t border-border">
                 <span>Final Total</span>
-                <span className="font-mono text-brand-600 dark:text-brand-400">{formatCurrency(finalTotal)}</span>
+                <span className="font-mono text-brand-600 dark:text-brand-400">Rs. {finalTotal.toFixed(2)}</span>
               </div>
             </div>
           )}
@@ -503,7 +542,7 @@ export const Sales = () => {
       <Modal open={!!paidOpen} onClose={() => setPaidOpen(null)} title="Mark as Paid" size="sm">
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Invoice <span className="font-bold text-foreground">#{paidOpen?.invoiceNo}</span> — {formatCurrency(paidOpen?.finalTotal ?? 0)}
+            Invoice <span className="font-bold text-foreground">#{paidOpen?.invoiceNo}</span> — Rs. {paidOpen?.finalTotal?.toFixed(2)}
           </p>
           <div className="grid grid-cols-2 gap-3">
             {['cash', 'card'].map((m) => (
@@ -523,15 +562,12 @@ export const Sales = () => {
             <div key={item._id} className="flex items-center justify-between gap-4 py-2 border-b border-border/50 last:border-0">
               <div>
                 <p className="text-sm font-medium">{item.name}</p>
-                <p className="text-xs text-muted-foreground">Sold: {item.saleQty} × {formatCurrency(item.sellingPrice)}</p>
+                <p className="text-xs text-muted-foreground">Sold: {item.saleQty} × Rs. {item.sellingPrice}</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">Return qty:</span>
                 <input
-                  type="number"
-                  min="0"
-                  max={item.saleQty}
-                  defaultValue={0}
+                  type="number" min="0" max={item.saleQty} defaultValue={0}
                   onChange={(e) => setReturnQtys((prev) => ({ ...prev, [item._id!]: Number(e.target.value) }))}
                   className="w-16 h-8 px-2 text-sm text-center border rounded-lg border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                 />
@@ -542,6 +578,29 @@ export const Sales = () => {
             <Button variant="outline" className="flex-1" onClick={() => setReturnOpen(null)}>Cancel</Button>
             <Button className="flex-1" onClick={handleReturn} loading={returnMut.isPending}>
               <RotateCcw className="w-4 h-4" /> Process Return
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ── Print Preview Modal ── */}
+      <Modal open={!!printSale} onClose={() => setPrintSale(null)} title="Print Receipt" size="sm">
+        <div className="space-y-4">
+          <div className="flex justify-center bg-white rounded-xl p-4 border border-border shadow-inner overflow-auto max-h-[60vh]">
+            {printSale && (
+              <ThermalReceipt
+                ref={receiptRef}
+                sale={printSale}
+                shopName="ManuFlow Shop"
+                shopAddress="No. 1, Main Street"
+                shopPhone="011-XXXXXXX"
+              />
+            )}
+          </div>
+          <div className="flex gap-3">
+            <Button variant="outline" className="flex-1" onClick={() => setPrintSale(null)}>Close</Button>
+            <Button className="flex-1" onClick={() => window.print()}>
+              <Printer className="w-4 h-4" /> Print Now
             </Button>
           </div>
         </div>

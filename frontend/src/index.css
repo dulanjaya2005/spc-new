@@ -54,7 +54,7 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply font-sans antialiased bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
   h1, h2, h3, h4, h5, h6 {
@@ -64,19 +64,19 @@
 
 @layer utilities {
   .glass {
-    @apply backdrop-blur-xl bg-white/60 dark:bg-black/30 border border-white/20 dark:border-white/10;
+    @apply border backdrop-blur-xl bg-white/60 dark:bg-black/30 border-white/20 dark:border-white/10;
   }
   .glass-card {
-    @apply backdrop-blur-md bg-white/80 dark:bg-white/5 border border-white/40 dark:border-white/10 shadow-xl shadow-black/5 dark:shadow-black/20;
+    @apply border shadow-xl backdrop-blur-md bg-white/80 dark:bg-white/5 border-white/40 dark:border-white/10 shadow-black/5 dark:shadow-black/20;
   }
   .gradient-text {
-    @apply bg-gradient-to-r from-brand-500 to-brand-700 dark:from-brand-400 dark:to-brand-500 bg-clip-text text-transparent;
+    @apply text-transparent bg-gradient-to-r from-brand-500 to-brand-700 dark:from-brand-400 dark:to-brand-500 bg-clip-text;
   }
   .sidebar-item {
     @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer;
   }
   .sidebar-item-active {
-    @apply bg-primary text-primary-foreground shadow-lg shadow-primary/25;
+    @apply shadow-lg bg-primary text-primary-foreground shadow-primary/25;
   }
   .sidebar-item-inactive {
     @apply text-muted-foreground hover:text-foreground hover:bg-accent/10;
@@ -90,20 +90,20 @@
     animation: shimmer 2s linear infinite;
   }
   .data-table-row {
-    @apply transition-colors hover:bg-muted/50 border-b border-border/50;
+    @apply transition-colors border-b hover:bg-muted/50 border-border/50;
   }
-  .badge-raw { @apply bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300; }
-  .badge-bulk { @apply bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300; }
+  .badge-raw { @apply text-blue-700 bg-blue-100 dark:bg-blue-900/40 dark:text-blue-300; }
+  .badge-bulk { @apply text-purple-700 bg-purple-100 dark:bg-purple-900/40 dark:text-purple-300; }
   .badge-packet { @apply bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300; }
-  .badge-low { @apply bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 animate-pulse; }
-  .badge-active { @apply bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300; }
-  .badge-draft { @apply bg-gray-100 text-gray-700 dark:bg-gray-900/40 dark:text-gray-300; }
+  .badge-low { @apply text-red-700 bg-red-100 dark:bg-red-900/40 dark:text-red-300 animate-pulse; }
+  .badge-active { @apply text-green-700 bg-green-100 dark:bg-green-900/40 dark:text-green-300; }
+  .badge-draft { @apply text-gray-700 bg-gray-100 dark:bg-gray-900/40 dark:text-gray-300; }
 }
 
 /* Custom scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { @apply bg-transparent; }
-::-webkit-scrollbar-thumb { @apply bg-border rounded-full; }
+::-webkit-scrollbar-thumb { @apply rounded-full bg-border; }
 ::-webkit-scrollbar-thumb:hover { @apply bg-muted-foreground/50; }
 
 /* Number input no spinners */
@@ -111,4 +111,23 @@ input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
+}
+@media print {
+  body * { visibility: hidden !important; }
+  .thermal-receipt,
+  .thermal-receipt * { visibility: visible !important; }
+  .thermal-receipt {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 80mm !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
 }
